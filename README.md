@@ -1,5 +1,7 @@
 # Endfield Steam Bridge
 
+> **个人自用分支。** 本仓库是 [SoledadAki/endfield-steam-bridge](https://github.com/SoledadAki/endfield-steam-bridge) v0.2.8 的个人 fork，改动的唯一目的是让工具在自己这台机器上与 MaaEnd 共存，没有针对其他环境做过兼容性验证。使用前请先看文末的「本分支改动」。上游版本请以上游仓库和 Release 为准。
+
 通过 Steam 启动已有的国服客户端，无需下载 Steam 国际服。支持 Steam 游玩时长、Shift+Tab 叠加层和 F12 截图。
 
 ## 下载 v0.2.8
@@ -48,3 +50,39 @@ Windows 10/11 x64，.NET Framework 4.8。MIT 开源协议。
 - `EndfieldArknightsBridge/`：双启动特别版源码。
 
 源码可从仓库下载，或在 Release 中选择 GitHub 自动生成的 Source code。构建与测试分别运行对应项目目录中的 `build.ps1` 与 `test.ps1`。
+
+## 本分支改动
+
+只改动了标准版 `EndfieldSteamBridge/`，双启动特别版 `EndfieldArknightsBridge/` 未同步。以下按改动目的列出，便于回滚或对照上游。
+
+**新增：与 MaaEnd 共存**
+
+- MaaEnd 会遍历进程找游戏本体。桥接壳 `Endfield.exe`（与游戏同名）在启动器运行期间一直存在，容易被误判成"已有一个 Endfield.exe"，导致区服探测报 `multiple Endfield.exe directories found`、滑索坐标与 UID 识别失败。现在在启动器稳定运行 5 秒后，把壳改名为 `Endfield.exe.parked`；游戏和桥接壳都退出时改回 `Endfield.exe`。
+- 还原点有三处，避免残留 parked 文件：一是 `Bridge()` 的 `finally`；二是 Steam 停止本次运行时，壳被强杀导致 `finally` 不执行，改由 `WatchBridge()` 在收尾时还原；三是登录后常驻的守护任务每 3 秒巡检一次，发现处于 parked 且没有任何壳进程存活就自动还原（`BridgeParking.Heal()`）。
+- 改名与还原各带 20 次 × 250ms 重试，防止文件被占用而失败。
+- `LauncherProcesses()` 原本按启动器目录前缀匹配，`Hypergryph Launcher\Steam\` 子目录里的同名 `Launcher.exe` 会被计入。现在排除该子目录（详见 issue：进程名为 Launcher 被误判为鹰角启动器）。
+
+**新增：启动器闪退自动重拉**
+
+- Steam 启动后偶尔拉不起启动器（库显示运行中随即消失）。现在若启动器在 10 秒内始终未出现，会先还原壳名、等待 2 秒，再重新拉起，最多 3 次。启动器一旦出现并稳定 5 秒，就视为正常，不再重拉。
+
+**新增：自动铺设 Steam 启动器**
+
+- 主程序每次启动时，把一个约 127 KB 的纯转发壳（只执行 `steam://rungameid/4732690`）写入 `%ProgramFiles%\Hypergryph Launcher\Steam\Launcher.exe`，按字节长度判断，内容变了才覆盖，失败静默跳过。
+- 这样 Steam 库条目不需要额外的 `.url` 文件，也不依赖手工放置。
+
+**移除：启动器自动点击「开始游戏」**
+
+- 删掉了 `AssistStart()` 整个方法及 `Bridge()` 里对应的助手线程。
+- 不再向启动器注入 `QTWEBENGINE_REMOTE_DEBUGGING`，因此启动器不会开放调试端口，行为与官方快捷方式完全一致。
+- 页面识别与按钮脚本（`FindGamePage()`、`Cdp`、`GameChannel.StartScript()`、`MatchesPage()`）仅保留给 `tests/CoreTests.cs` 的 `--launcher-check` 断言使用，运行时不再调用。点「开始游戏」交给玩家，或由 MaaEnd 完成。
+
+**调整：降低空转开销**
+
+- `WatchBridge()` 的轮询间隔由 500ms 改为 2000ms。实测单次 `Win32_Process` 查询约 37.6ms，500ms 周期在 32 逻辑核机器上约占单核 7.5%，改成 2 秒后约 1.9%。
+- 启动器等待循环仍为 500ms（只在本次 Steam 运行期间执行，退出即结束）。
+
+**已知差异**
+
+- 版本号未改，仍为 0.2.8，避免与本机已安装的旧版安装记录冲突。
+- `request.json` 的 `DebugPort` 字段保留（只为兼容旧文件反序列化），运行时不再写值。

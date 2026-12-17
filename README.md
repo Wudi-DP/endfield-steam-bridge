@@ -57,8 +57,8 @@ Windows 10/11 x64，.NET Framework 4.8。MIT 开源协议。
 
 **新增：与 MaaEnd 共存**
 
-- MaaEnd 会遍历进程找游戏本体。桥接壳 `Endfield.exe`（与游戏同名）在启动器运行期间一直存在，容易被误判成"已有一个 Endfield.exe"，导致区服探测报 `multiple Endfield.exe directories found`、滑索坐标与 UID 识别失败。现在在启动器稳定运行 5 秒后，把壳改名为 `Endfield.exe.parked`；游戏和桥接壳都退出时改回 `Endfield.exe`。
-- 还原点有三处，避免残留 parked 文件：一是 `Bridge()` 的 `finally`；二是 Steam 停止本次运行时，壳被强杀导致 `finally` 不执行，改由 `WatchBridge()` 在收尾时还原；三是登录后常驻的守护任务每 3 秒巡检一次，发现处于 parked 且没有任何壳进程存活就自动还原（`BridgeParking.Heal()`）。
+- MaaEnd 会遍历进程找游戏本体。桥接壳 `Endfield.exe`（与游戏同名）在启动器运行期间一直存在，容易被误判成"已有一个 Endfield.exe"，导致区服探测报 `multiple Endfield.exe directories found`、滑索坐标与 UID 识别失败。现在在启动器稳定运行 5 秒后，把壳改名为 `Endfield.bridge.exe`；游戏和桥接壳都退出时改回 `Endfield.exe`。
+- 还原点有三处，避免残留改名的副本：一是 `Bridge()` 的 `finally`；二是 Steam 停止本次运行时，壳被强杀导致 `finally` 不执行，改由 `WatchBridge()` 在收尾时还原；三是登录后常驻的守护任务每 3 秒巡检一次，发现处于改名状态且没有任何壳进程存活就自动还原（`BridgeParking.Heal()`）。
 - 改名与还原各带 20 次 × 250ms 重试，防止文件被占用而失败。
 - `LauncherProcesses()` 原本按启动器目录前缀匹配，`Hypergryph Launcher\Steam\` 子目录里的同名 `Launcher.exe` 会被计入。现在排除该子目录（详见 issue：进程名为 Launcher 被误判为鹰角启动器）。
 
@@ -71,6 +71,21 @@ Windows 10/11 x64，.NET Framework 4.8。MIT 开源协议。
 - 点「一键载入国服」成功后，在**这一步选中的启动器所在目录**下新建 `Steam` 子目录，把一个约 127 KB 的纯转发壳（只执行 `steam://rungameid/4732690`）写成 `<选中目录>\Steam\Launcher.exe`。路径完全由选中的启动器派生，代码里没有硬编码的安装目录，换盘符或换安装位置都不用改。
 - 每次启动主程序再校验一次：按字节长度判断，内容变了才覆盖，失败静默跳过，所以升级后会自动更新，目录被删也会自动重建；还没走过「载入国服」的账号不做任何操作，不会凭空创建目录。
 - 这样 Steam 库条目不需要额外的 `.url` 文件，也不依赖手工放置。
+
+**新增：撤回载入国服时一并清理**
+
+点「撤回载入国服」后，除原有的 Steam 清单与安装记录还原外，还会自动处理：
+
+- 先停掉常驻守护任务（`ScheduledTasks.Stop`），再结束没有窗口的 `EndfieldSteamBridge.exe` 实例——只删任务定义不会终止已在跑的那份，它会继续每 3 秒巡检并把启动器壳重新铺回去。有窗口的管理端不会被误杀。
+- 把崩溃或强制结束留下的 `Endfield.bridge.exe` 改名副本、`.tmp` 临时文件一起删掉，否则桥接目录非空，整个目录会残留下来。
+- 删除 `<载入时选中的启动器目录>\Steam\Launcher.exe`，并且只在这个 `Steam` 文件夹**已经空了**的情况下连文件夹一起删；如果里面本来就有别的文件，文件夹保留。
+- 删除 `app\EndfieldBridge.exe` 解出来的前端壳，下次载入时重新解。
+
+再次「一键载入国服」时这些内容全部按原流程重新生成，不需要手工收拾。
+
+**产物形态**
+
+只需要分发 `EndfieldSteamBridge.exe` 一个文件：`EndfieldBridge.exe`（前端）和 `Launcher.exe`（Steam 启动器壳）都是嵌在它里面的资源，载入时自动解出。Actions 只上传这一个 exe。
 
 **移除：启动器自动点击「开始游戏」**
 

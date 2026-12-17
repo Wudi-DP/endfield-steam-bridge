@@ -84,10 +84,10 @@ Windows 10/11 x64，.NET Framework 4.8。MIT 开源协议。
 
 **启动器与「开始游戏」：交给 MaaEnd**
 
-本工具不自动点击启动器里的「开始游戏」，也不代你在 Steam 库里新增条目，这两步都交给 MaaEnd 自动完成。使用前需要：
+本工具不自动点击启动器里的「开始游戏」，开始游戏交给 MaaEnd 自动完成。使用前需要：
 
 - 在 MaaEnd 中把启动器设置为国服；
-- 在 Steam 中手动「添加非 Steam 游戏」，把 exe 指定为该启动器。
+- 手动指定启动器目录自动添加的 exe 文件。
 
 原来的自动点击实现（`AssistStart()`、注入 `QTWEBENGINE_REMOTE_DEBUGGING`、`FindGamePage()` / `Cdp`）已经删掉，启动器不会再带调试端口启动，行为和官方快捷方式一致。页面识别与按钮脚本只保留给 `tests/CoreTests.cs` 的 `--launcher-check` 断言使用，运行时不再调用。
 

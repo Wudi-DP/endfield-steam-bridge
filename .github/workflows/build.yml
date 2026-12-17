@@ -3,6 +3,10 @@ name: build
 on:
   push:
     branches: [ main ]
+    # Documentation-only changes do not need a fresh compile or artifact.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
 
 jobs:

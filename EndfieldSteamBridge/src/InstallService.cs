@@ -271,6 +271,7 @@ namespace EndfieldSteamBridge
                 progress("正在清理 Steam 启动器…"); LauncherInstaller.Remove();
                 try { if (File.Exists(App.FrontendExe)) File.Delete(App.FrontendExe); } catch (Exception) { }
                 if (File.Exists(App.ConfigPath)) File.Delete(App.ConfigPath);
+                progress("正在清理运行数据…"); PurgeData(App.Home);
             }
             finally { restart.Start(); }
             progress(state.WasInstalled ? "已撤回国服载入，恢复原来的 Steam 客户端。" : "已撤回国服载入，Steam 将恢复为“安装”。");
@@ -392,6 +393,25 @@ namespace EndfieldSteamBridge
         // Deleting a task definition leaves an already-started instance running.
         // Stop the task first, then end the window-less copies of this executable:
         // the manager keeps its window, so an open window is never killed here.
+        // 撤回载入国服 leaves no runtime data behind: the manifest backups, the last
+        // session request and the bridge status are all dead weight afterwards.
+        // app\EndfieldSteamBridge.exe is this running program, so Windows keeps the
+        // folder itself; deleting that last copy is the user's call after closing.
+        private static void PurgeData(string dataHome)
+        {
+            if (String.IsNullOrEmpty(dataHome)) return;
+            foreach (string name in new[] { "request.json", "status.json", "installation.json", "runtime.json" })
+            {
+                try { string file = Path.Combine(dataHome, name); if (File.Exists(file)) File.Delete(file); }
+                catch (Exception) { }
+            }
+            try
+            {
+                string backups = Path.Combine(dataHome, "backups");
+                if (Directory.Exists(backups)) Directory.Delete(backups, true);
+            }
+            catch (Exception) { }
+        }
         private static void StopWatch()
         {
             try { ScheduledTasks.Stop(WatchTaskName); }

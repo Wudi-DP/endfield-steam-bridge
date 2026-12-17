@@ -222,6 +222,8 @@ namespace EndfieldSteamBridge
                 RegisterTask(state.TaskName); taskCreated = true;
                 ScheduledTasks.Register(WatchTaskName, WatchTaskXml(App.RuntimeExe, App.Home));
                 files.Commit(state);
+                // Steam entry lives beside the launcher the user picked here, in <目录>\Steam\Launcher.exe.
+                LauncherInstaller.Ensure(scan.Launcher);
             }
             catch
             {

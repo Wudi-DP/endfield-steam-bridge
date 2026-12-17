@@ -199,6 +199,8 @@ namespace EndfieldSteamBridge
     {
         public static void Enable(DetectionResult scan, Action<string> progress)
         {
+            // A previous 撤回 armed a self-delete; loading again cancels it.
+            SelfCleanup.Disarm();
             // Steam may have been started from another directory since the last scan.
             if (!Detection.Same(Detection.FindSteam(), scan.SteamRoot)) throw new InvalidOperationException("Steam 目录与检测时不同，请点击“重新检测”后再载入。");
             // Recheck ownership immediately before changing Steam, including account switches.
@@ -274,7 +276,11 @@ namespace EndfieldSteamBridge
                 progress("正在清理运行数据…"); PurgeData(App.Home);
             }
             finally { restart.Start(); }
-            progress(state.WasInstalled ? "已撤回国服载入，恢复原来的 Steam 客户端。" : "已撤回国服载入，Steam 将恢复为“安装”。");
+            // The data folder is removed by SelfCleanup once this window closes:
+            // the running executable cannot delete itself here.
+            SelfCleanup.Arm();
+            progress((state.WasInstalled ? "已撤回国服载入，恢复原来的 Steam 客户端。" : "已撤回国服载入，Steam 将恢复为“安装”。") +
+                "关闭本窗口后，程序会自动删除自身的数据目录。");
             }
         }
         internal static string WatchTaskName { get { return App.TaskName + "-update-watch"; } }

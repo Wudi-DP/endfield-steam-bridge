@@ -37,7 +37,7 @@ namespace EndfieldSteamBridge
                 {
                     Action<string> progress = message => App.Save(args[1], new { success = false, message = message });
                     if (args[0] == "--enable") InstallService.Enable(Detection.Scan(null, null, args.Length == 3 ? args[2] : null), progress); else InstallService.Restore(progress);
-                    App.Save(args[1], new { success = true, message = "completed" }); return 0;
+                    App.Save(args[1], new { success = true, message = "completed" }); SelfCleanup.Run(); return 0;
                 }
                 catch (Exception e) { MessageBox.Show(e.Message, "操作未完成", MessageBoxButtons.OK, MessageBoxIcon.Error); App.Save(args[1], new { success = false, message = "操作未完成，错误已在窗口显示。" }); return 1; }
             }
@@ -63,6 +63,9 @@ namespace EndfieldSteamBridge
                         if ((args.Length == 2 || args.Length == 3) && args[0] == "--preview") { form.SavePreview(args[1], args.Length == 3 ? args[2] : null); return 0; }
                         Application.Run(form);
                     }
+                    // After 撤回载入国服 the data folder is removed here, once this
+                    // process is able to release its own image inside app\.
+                    SelfCleanup.Run();
                 }
                 return 0;
             }

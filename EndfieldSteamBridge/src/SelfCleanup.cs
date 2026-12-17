@@ -36,14 +36,23 @@ namespace EndfieldSteamBridge
 
         // Called once the window has closed and right before this process exits.
         // ping is used instead of timeout: timeout needs a console and fails in a
-        // window-less child process.
+        // window-less child process. rmdir clears the children first, but the root
+        // folder itself can still be held for a moment by Explorer or a scanner, so
+        // the whole removal is retried a few times instead of leaving an empty shell.
         internal static void Run()
         {
             if (!Armed()) return;
             try
             {
                 string cmd = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
-                var info = new ProcessStartInfo(cmd, "/c ping -n 4 127.0.0.1 >nul & rmdir /s /q \"" + App.Home + "\"")
+                var sb = new System.Text.StringBuilder("/c ");
+                for (int attempt = 0; attempt < 4; attempt++)
+                {
+                    if (attempt > 0) sb.Append("ping -n 3 127.0.0.1 >nul & ");
+                    sb.Append("rmdir /s /q \"").Append(App.Home).Append("\" & ");
+                }
+                sb.Append("exit");
+                var info = new ProcessStartInfo(cmd, sb.ToString())
                 {
                     CreateNoWindow = true,
                     UseShellExecute = false,

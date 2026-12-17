@@ -66,12 +66,6 @@ Windows 10/11 x64，.NET Framework 4.8。MIT 开源协议。
 
 - Steam 启动后偶尔拉不起启动器（库显示运行中随即消失）。现在若启动器在 10 秒内始终未出现，会先还原壳名、等待 2 秒，再重新拉起，最多 3 次。启动器一旦出现并稳定 5 秒，就视为正常，不再重拉。
 
-**新增：自动铺设 Steam 启动器**
-
-- 点「一键载入国服」成功后，在**这一步选中的启动器所在目录**下新建 `Steam` 子目录，把一个约 127 KB 的纯转发壳（只执行 `steam://rungameid/4732690`）写成 `<选中目录>\Steam\Launcher.exe`。路径完全由选中的启动器派生，代码里没有硬编码的安装目录，换盘符或换安装位置都不用改。
-- 每次启动主程序再校验一次：按字节长度判断，内容变了才覆盖，失败静默跳过，所以升级后会自动更新，目录被删也会自动重建；还没走过「载入国服」的账号不做任何操作，不会凭空创建目录。
-- 这样 Steam 库条目不需要额外的 `.url` 文件，也不依赖手工放置。
-
 **新增：撤回载入国服时一并清理**
 
 点「撤回载入国服」后，除原有的 Steam 清单与安装记录还原外，还会自动处理：
@@ -88,11 +82,14 @@ Windows 10/11 x64，.NET Framework 4.8。MIT 开源协议。
 
 只需要分发 `EndfieldSteamBridge.exe` 一个文件：`EndfieldBridge.exe`（前端）和 `Launcher.exe`（Steam 启动器壳）都是嵌在它里面的资源，载入时自动解出。Actions 只上传这一个 exe。
 
-**移除：启动器自动点击「开始游戏」**
+**启动器与「开始游戏」：交给 MaaEnd**
 
-- 删掉了 `AssistStart()` 整个方法及 `Bridge()` 里对应的助手线程。
-- 不再向启动器注入 `QTWEBENGINE_REMOTE_DEBUGGING`，因此启动器不会开放调试端口，行为与官方快捷方式完全一致。
-- 页面识别与按钮脚本（`FindGamePage()`、`Cdp`、`GameChannel.StartScript()`、`MatchesPage()`）仅保留给 `tests/CoreTests.cs` 的 `--launcher-check` 断言使用，运行时不再调用。点「开始游戏」交给玩家，或由 MaaEnd 完成。
+本工具不自动点击启动器里的「开始游戏」，也不代你在 Steam 库里新增条目，这两步都交给 MaaEnd 自动完成。使用前需要：
+
+- 在 MaaEnd 中把启动器设置为国服；
+- 在 Steam 中手动「添加非 Steam 游戏」，把 exe 指定为该启动器。
+
+原来的自动点击实现（`AssistStart()`、注入 `QTWEBENGINE_REMOTE_DEBUGGING`、`FindGamePage()` / `Cdp`）已经删掉，启动器不会再带调试端口启动，行为和官方快捷方式一致。页面识别与按钮脚本只保留给 `tests/CoreTests.cs` 的 `--launcher-check` 断言使用，运行时不再调用。
 
 **调整：降低空转开销**
 

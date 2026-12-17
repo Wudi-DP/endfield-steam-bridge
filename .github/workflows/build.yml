@@ -13,9 +13,9 @@ jobs:
 
       - uses: microsoft/setup-msbuild@v2
 
-      # The project is a legacy MSBuild csproj targeting net48; the front end
-      # (EndfieldBridge.exe) is produced by the BuildBridgeFrontend target and
-      # embedded into the manager, so both files are worthwhile artifacts.
+      # Only the manager is shipped. EndfieldBridge.exe (the front end) and
+      # Launcher.exe (the Steam entry shell) are embedded resources built into it
+      # and extracted on 载入国服, so a single exe is the whole deliverable.
       - name: Build
         run: msbuild EndfieldSteamBridge\EndfieldSteamBridge.csproj /p:Configuration=Release /p:Platform=x64 /v:minimal /nologo
 
@@ -25,4 +25,3 @@ jobs:
           if-no-files-found: error
           path: |
             EndfieldSteamBridge/bin/Release/EndfieldSteamBridge.exe
-            EndfieldSteamBridge/obj/Release/EndfieldBridge.exe

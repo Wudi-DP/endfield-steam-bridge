@@ -27,6 +27,21 @@ namespace EndfieldSteamBridge
                 }
             });
         }
+        // Deleting a task does not end the instance it already started, and a
+        // resident watcher left behind would keep running after 撤回载入国服.
+        // An absent or idle task is not an error here.
+        internal static void Stop(string name)
+        {
+            WithFolder(name, "停止", delegate(object folder) {
+                object task = null;
+                try { task = Call(folder, "GetTask", name); Call(task, "Stop", 0); }
+                catch (Exception error) {
+                    uint code = unchecked((uint)Unwrap(error).HResult);
+                    if (code != 0x80070002 && code != 0x80070003 && code != 0x80041313 && code != 0x80041310) throw;
+                }
+                finally { Release(task); }
+            });
+        }
         internal static void Run(string name)
         {
             WithFolder(name, "运行", delegate(object folder) {

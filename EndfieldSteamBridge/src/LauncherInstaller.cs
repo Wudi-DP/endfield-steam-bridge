@@ -58,6 +58,25 @@ namespace EndfieldSteamBridge
         // and recreates it if the folder was deleted. Does nothing before 载入国服.
         internal static void Ensure() { Plant(Target); }
 
+        // 撤回载入国服: take the shell back out, including the Steam folder it created.
+        // The folder is removed only when it is left empty, so a Steam folder that
+        // already held other files before 载入国服 survives untouched.
+        internal static void Remove()
+        {
+            string target = Target;
+            if (String.IsNullOrEmpty(target)) return;
+            try
+            {
+                if (File.Exists(target)) File.Delete(target);
+                if (File.Exists(target + ".tmp")) File.Delete(target + ".tmp");
+                string folder = Path.GetDirectoryName(target);
+                if (!String.IsNullOrEmpty(folder) && Directory.Exists(folder)
+                    && Directory.GetFileSystemEntries(folder).Length == 0)
+                    Directory.Delete(folder);
+            }
+            catch (Exception) { }
+        }
+
         private static void Plant(string target)
         {
             if (String.IsNullOrEmpty(target)) return;

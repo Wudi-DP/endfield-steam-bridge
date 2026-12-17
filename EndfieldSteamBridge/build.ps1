@@ -15,4 +15,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Frontend build failed.' }
 # Ship one manager EXE; extract its embedded frontend when enabling the bridge.
 & $compiler @common  "/win32manifest:$PSScriptRoot\app.manifest" "/resource:$output\EndfieldBridge.exe,EndfieldSteamBridge.Frontend" "/resource:$output\Launcher.exe,EndfieldSteamBridge.SteamLauncher" "/out:$output\EndfieldSteamBridge.exe" @sources
 if ($LASTEXITCODE -ne 0) { throw 'Manager build failed.' }
-Write-Output "Built $output\EndfieldSteamBridge.exe"
+# dist\EndfieldSteamBridge.exe is the only file to hand out. Launcher.exe and
+# EndfieldBridge.exe in dist\ are build inputs embedded into it above.
+Write-Output "Built $output\EndfieldSteamBridge.exe (ship this one only)"

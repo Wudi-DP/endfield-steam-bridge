@@ -184,6 +184,13 @@ namespace EndfieldSteamBridge
             if (!File.Exists(marker) || File.ReadAllText(marker) != state.Token) throw new IOException("桥接目录标记不匹配，已保留目录：" + state.BridgeDirectory);
             string exe = Path.Combine(state.BridgeDirectory, state.Executable);
             if (File.Exists(exe)) File.Delete(exe);
+            // A crashed or force-stopped session leaves the renamed copy behind.
+            // Leaving it would keep the directory non-empty and strand the whole
+            // folder after 撤回载入国服.
+            string parked = Path.Combine(state.BridgeDirectory, BridgeParking.ParkedName);
+            if (File.Exists(parked)) File.Delete(parked);
+            string temp = exe + ".tmp";
+            if (File.Exists(temp)) File.Delete(temp);
             File.Delete(marker);
             if (Directory.GetFileSystemEntries(state.BridgeDirectory).Length == 0) Directory.Delete(state.BridgeDirectory);
         }
@@ -248,6 +255,9 @@ namespace EndfieldSteamBridge
             try
             {
                 var files = new InstallFiles(App.Home);
+                // The resident watcher must be gone before anything is removed, or it
+                // keeps polling for 3 s and could plant the launcher shell again.
+                progress("正在停止后台辅助…"); StopWatch(); BridgeParking.Restore();
                 progress("正在还原 Steam 安装状态…"); files.Restore(state);
                 DeleteTask(state.TaskName); DeleteTask(WatchTaskName);
                 if (state.SteamStartup != null && state.SteamStartup.TaskName != state.SteamLaunchTaskName) DeleteTask(state.SteamStartup.TaskName);
@@ -255,6 +265,11 @@ namespace EndfieldSteamBridge
                 SteamWindowsSettings.RestoreStartup(state.SteamStartup, progress);
                 SteamWindowsSettings.RestoreCompatibility(state.SteamCompatibility, progress);
                 files.FinishRestore();
+                // Remove() resolves the launcher folder from runtime.json, so it has to
+                // run before that file is deleted. The extracted front end is rebuilt by
+                // the next 载入国服, so it goes too.
+                progress("正在清理 Steam 启动器…"); LauncherInstaller.Remove();
+                try { if (File.Exists(App.FrontendExe)) File.Delete(App.FrontendExe); } catch (Exception) { }
                 if (File.Exists(App.ConfigPath)) File.Delete(App.ConfigPath);
             }
             finally { restart.Start(); }
@@ -373,6 +388,28 @@ namespace EndfieldSteamBridge
             string sid = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
             string xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><RegistrationInfo><Description>Endfield Steam Bridge: official launcher assistant and session cleanup.</Description></RegistrationInfo><Triggers/><Principals><Principal id=\"Author\"><UserId>" + sid + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority><Enabled>true</Enabled></Settings><Actions Context=\"Author\"><Exec><Command>" + SecurityElement.Escape(executable) + "</Command><Arguments>--assist</Arguments><WorkingDirectory>" + SecurityElement.Escape(workingDirectory) + "</WorkingDirectory></Exec></Actions></Task>";
             return xml;
+        }
+        // Deleting a task definition leaves an already-started instance running.
+        // Stop the task first, then end the window-less copies of this executable:
+        // the manager keeps its window, so an open window is never killed here.
+        private static void StopWatch()
+        {
+            try { ScheduledTasks.Stop(WatchTaskName); }
+            catch (Exception) { }
+            string own = Path.GetFileNameWithoutExtension(App.RuntimeExe);
+            int self = Process.GetCurrentProcess().Id;
+            foreach (var process in Process.GetProcessesByName(own))
+            using (process)
+            {
+                try
+                {
+                    if (process.Id == self) continue;
+                    if (process.MainWindowHandle != IntPtr.Zero) continue;
+                    process.Kill();
+                    process.WaitForExit(3000);
+                }
+                catch (Exception) { }
+            }
         }
         private static void DeleteTask(string name) { ScheduledTasks.Delete(name); }
     }

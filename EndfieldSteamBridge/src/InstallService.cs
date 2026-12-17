@@ -274,6 +274,9 @@ namespace EndfieldSteamBridge
                     Thread.Sleep(3000);
                     try
                     {
+                        // A crashed or force-stopped session can leave the front end
+                        // renamed; Steam would then report a missing executable.
+                        BridgeParking.Heal();
                         var state = App.Load<Installation>(App.StatePath);
                         if (state.TaskName != App.TaskName) return 0;
                         string target;

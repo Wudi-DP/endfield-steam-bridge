@@ -230,6 +230,10 @@ internal static class BridgeRuntime
         return path != null && (path.StartsWith(Path.GetDirectoryName(Launcher) + "\\", StringComparison.OrdinalIgnoreCase) ||
             path.StartsWith(Path.GetDirectoryName(Game) + "\\", StringComparison.OrdinalIgnoreCase));
     }
+    private const int MaxLaunchAttempts = 3;
+    private static readonly TimeSpan LauncherParkDelay = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan RetryPause = TimeSpan.FromSeconds(2);
+
     private static int Bridge(Request owner = null)
     {
         Request request = null;
@@ -237,6 +241,7 @@ internal static class BridgeRuntime
         var originalLaunchers = LauncherProcesses();
         bool launchedHere = false;
         bool gameObserved = false;
+        bool parked = false;
         try
         {
             if (owner != null && !BridgeAlive(owner)) return 0;
@@ -261,26 +266,10 @@ internal static class BridgeRuntime
                     request = owner ?? new Request { GameId = GameId, Pid = self.Id, StartTicks = self.StartTime.ToUniversalTime().Ticks, Id = Guid.NewGuid().ToString("N"), DebugPort = Port };
                 request.DebugPort = Port;
                 WriteJson(RequestPath, request);
-                var info = new ProcessStartInfo
-                {
-                    FileName = Launcher, Arguments = "--game=" + GameId,
-                    WorkingDirectory = Path.GetDirectoryName(Launcher), UseShellExecute = false
-                };
-                info.EnvironmentVariables["QTWEBENGINE_REMOTE_DEBUGGING"] = "127.0.0.1:" + Port;
-                // Restore only the app identifiers after verifying this Steam launch.
-                info.EnvironmentVariables["SteamAppId"] = App.AppId.ToString();
-                info.EnvironmentVariables["SteamGameId"] = App.AppId.ToString();
                 if (owner != null && !BridgeAlive(owner)) return 0;
                 // Keep the environment Steam assigned to this official app entry.
-                using (var launcher = Process.Start(info))
-                {
-                    launchedHere = true;
-                    ownedLaunchers[launcher.Id] = launcher.StartTime.ToUniversalTime().Ticks;
-                    request.LauncherPid = launcher.Id;
-                    request.LauncherStartTicks = ownedLaunchers[launcher.Id];
-                    WriteJson(RequestPath, request);
-                    Log("bridge", "打开" + Channel.Name + "启动器 PID=" + launcher.Id);
-                }
+                launchedHere = StartLauncher(request, ownedLaunchers);
+                if (!launchedHere) throw new InvalidOperationException("无法打开" + Channel.Name + "启动器：" + Launcher);
                 if (owner == null)
                 {
                     ScheduledTasks.Run(TaskName);
@@ -294,12 +283,56 @@ internal static class BridgeRuntime
                 // Game updates can take any length of time. Wait while this
                 // session's launcher is open; closing it ends the Steam session.
                 var launcherGone = DateTime.MaxValue;
+                var launcherStable = DateTime.MinValue;
+                bool launcherShown = false;
+                int attempts = 0;
                 while (!GameRunning())
                 {
                     TrackLaunchers(originalLaunchers, ownedLaunchers);
-                    if (LauncherRunning()) launcherGone = DateTime.MaxValue;
-                    else if (launcherGone == DateTime.MaxValue) launcherGone = DateTime.UtcNow;
-                    else if (DateTime.UtcNow - launcherGone > TimeSpan.FromSeconds(10)) { Log("bridge", "启动器已关闭，结束 Steam 本次运行。"); return 0; }
+                    if (LauncherRunning())
+                    {
+                        launcherGone = DateTime.MaxValue;
+                        if (launcherStable == DateTime.MinValue) launcherStable = DateTime.UtcNow;
+                        else
+                        {
+                            TimeSpan up = DateTime.UtcNow - launcherStable;
+                            // A window that stayed up this long means the user owns
+                            // the decision to close it; only a launcher that never
+                            // appeared counts as a crash worth retrying.
+                            if (up > TimeSpan.FromSeconds(2)) launcherShown = true;
+                            // Park only after the launcher window is actually up: the
+                            // rename must never slow down or break the launch itself.
+                            if (!parked && up > LauncherParkDelay)
+                            {
+                                parked = BridgeParking.Park();
+                                Log("bridge", parked ? "启动器已稳定，隐藏桥接壳文件名。" : "隐藏桥接壳文件名失败，本轮继续。");
+                            }
+                        }
+                    }
+                    else
+                    {
+                        launcherStable = DateTime.MinValue;
+                        if (launcherGone == DateTime.MaxValue) launcherGone = DateTime.UtcNow;
+                        else if (DateTime.UtcNow - launcherGone > TimeSpan.FromSeconds(10))
+                        {
+                            // Steam may start the front end while the launcher
+                            // crashes before drawing anything: Steam then shows the
+                            // game as running and drops it a second later. Relaunch
+                            // until the launcher appears or attempts run out.
+                            if (!launcherShown && ++attempts < MaxLaunchAttempts && (owner == null || BridgeAlive(owner)))
+                            {
+                                Log("bridge", "启动器未出现，第 " + attempts + " 次重试。");
+                                if (parked) { parked = !BridgeParking.Restore(); }
+                                Thread.Sleep(RetryPause);
+                                if (!StartLauncher(request, ownedLaunchers)) continue;
+                                launcherGone = DateTime.MaxValue;
+                                launcherStable = DateTime.MinValue;
+                                continue;
+                            }
+                            Log("bridge", "启动器已关闭，结束 Steam 本次运行。");
+                            return 0;
+                        }
+                    }
                     Thread.Sleep(500);
                 }
             }
@@ -339,7 +372,44 @@ internal static class BridgeRuntime
                 TrackLaunchers(originalLaunchers, ownedLaunchers);
                 CloseOwnedLaunchers(ownedLaunchers);
             }
+            // Steam resolves Endfield.exe on the next launch, so the parked copy
+            // must be gone before this session ends here.
+            if (parked && BridgeParking.Restore()) Log("bridge", "已恢复桥接壳文件名。");
+        }
+    }
 
+    // Starts this session's launcher and records it as owned. Kept separate so a
+    // failed launch can be retried without rebuilding the surrounding state.
+    internal static bool StartLauncher(Request request, Dictionary<int, long> ownedLaunchers)
+    {
+        try
+        {
+            var info = new ProcessStartInfo
+            {
+                FileName = Launcher, Arguments = "--game=" + GameId,
+                WorkingDirectory = Path.GetDirectoryName(Launcher), UseShellExecute = false
+            };
+            info.EnvironmentVariables["QTWEBENGINE_REMOTE_DEBUGGING"] = "127.0.0.1:" + Port;
+            // Restore only the app identifiers after verifying this Steam launch.
+            info.EnvironmentVariables["SteamAppId"] = App.AppId.ToString();
+            info.EnvironmentVariables["SteamGameId"] = App.AppId.ToString();
+            using (var launcher = Process.Start(info))
+            {
+                ownedLaunchers[launcher.Id] = launcher.StartTime.ToUniversalTime().Ticks;
+                if (request != null)
+                {
+                    request.LauncherPid = launcher.Id;
+                    request.LauncherStartTicks = ownedLaunchers[launcher.Id];
+                    WriteJson(RequestPath, request);
+                }
+                Log("bridge", "打开" + Channel.Name + "启动器 PID=" + launcher.Id);
+            }
+            return true;
+        }
+        catch (Exception error)
+        {
+            Log("bridge", "打开启动器失败：" + error.Message);
+            return false;
         }
     }
 
@@ -455,6 +525,9 @@ internal static class BridgeRuntime
         Log("watch", "桥接已结束，清理本轮残留进程。");
         TrackSession(owned);
         CloseOwnedLaunchers(owned);
+        // Steam Stop terminates the bridge without running its finally block, so
+        // this out-of-tree watcher is the only reliable place to undo the rename.
+        if (BridgeParking.Restore()) Log("watch", "已恢复桥接壳文件名。");
         Log("watch", "本轮停止清理完成。");
         // Also dismiss any helper-owned error dialog left open during a stop.
         Environment.Exit(0);
@@ -598,6 +671,12 @@ internal static class BridgeRuntime
     private static Dictionary<int, long> LauncherProcesses()
     {
         var result = new Dictionary<int, long>();
+        // The installer root also hosts the Steam variant under Steam\, which is a
+        // different product: a helper living there reports the same "Launcher"
+        // image name and was mistaken for the Hypergryph launcher, aborting every
+        // launch with "请先完全退出鹰角启动器". Only the real tree counts.
+        string root = Path.GetDirectoryName(Launcher);
+        string steamVariant = Path.Combine(root, "Steam");
         foreach (string name in new[] { "Launcher", "Games", "QtWebEngineProcess" })
             foreach (var process in Process.GetProcessesByName(name))
                 using (process)
@@ -605,7 +684,9 @@ internal static class BridgeRuntime
                     try
                     {
                         string path = ImagePath(process.Id);
-                        if (path != null && path.StartsWith(Path.GetDirectoryName(Launcher) + "\\", StringComparison.OrdinalIgnoreCase))
+                        if (path == null) continue;
+                        if (path.StartsWith(steamVariant + "\\", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (path.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase))
                             result[process.Id] = process.StartTime.ToUniversalTime().Ticks;
                     }
                     catch (InvalidOperationException) { }

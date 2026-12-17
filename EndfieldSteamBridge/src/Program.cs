@@ -43,6 +43,10 @@ namespace EndfieldSteamBridge
             }
             try
             {
+                // The Steam library entry leans on a launcher shell living beside the
+                // Hypergryph launcher; refresh it on every start so reinstalls and
+                // upgrades never leave a stale or missing file behind.
+                LauncherInstaller.Ensure();
                 if (args.Length == 2 && args[0] == "--probe") { App.Save(args[1], SteamAccount.Probe(Detection.FindSteam())); return 0; }
                 if ((args.Length == 2 || args.Length == 3) && args[0] == "--diagnose") { App.Save(args[1], Detection.Scan(null, null, args.Length == 3 ? args[2] : null)); return 0; }
                 if (args.Length == 2 && args[0] == "--metadata") { App.Save(args[1], Detection.ReadAppInfo(Detection.FindSteam())); return 0; }

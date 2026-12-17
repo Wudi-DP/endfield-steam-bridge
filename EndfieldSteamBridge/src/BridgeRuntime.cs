@@ -232,6 +232,11 @@ internal static class BridgeRuntime
     private const int MaxLaunchAttempts = 3;
     private static readonly TimeSpan LauncherParkDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan RetryPause = TimeSpan.FromSeconds(2);
+    // Two different situations look alike from the process list:
+    //   never showed -> the launcher crashed on start, retry as fast as possible
+    //   showed then closed -> the user ended the session, take the longer grace
+    private static readonly TimeSpan MissingLauncherLimit = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan ClosedLauncherLimit = TimeSpan.FromSeconds(10);
 
     private static int Bridge(Request owner = null)
     {
@@ -308,24 +313,32 @@ internal static class BridgeRuntime
                     {
                         launcherStable = DateTime.MinValue;
                         if (launcherGone == DateTime.MaxValue) launcherGone = DateTime.UtcNow;
-                        else if (DateTime.UtcNow - launcherGone > TimeSpan.FromSeconds(10))
+                        else
                         {
-                            // Steam may start the front end while the launcher
-                            // crashes before drawing anything: Steam then shows the
-                            // game as running and drops it a second later. Relaunch
-                            // until the launcher appears or attempts run out.
-                            if (!launcherShown && ++attempts < MaxLaunchAttempts && (owner == null || BridgeAlive(owner)))
+                            // A launcher that never survived long enough to count as
+                            // shown gets retried almost immediately: waiting longer
+                            // only makes the user stare at a Steam entry that already
+                            // looks dead. One the user closed keeps the old grace.
+                            bool missing = !launcherShown;
+                            if (DateTime.UtcNow - launcherGone > (missing ? MissingLauncherLimit : ClosedLauncherLimit))
                             {
-                                Log("bridge", "启动器未出现，第 " + attempts + " 次重试。");
-                                if (parked) { parked = !BridgeParking.Restore(); }
-                                Thread.Sleep(RetryPause);
-                                if (!StartLauncher(request, ownedLaunchers)) continue;
-                                launcherGone = DateTime.MaxValue;
-                                launcherStable = DateTime.MinValue;
-                                continue;
+                                // Steam may start the front end while the launcher
+                                // crashes before drawing anything: Steam then shows the
+                                // game as running and drops it a second later. Relaunch
+                                // until the launcher appears or attempts run out.
+                                if (missing && ++attempts < MaxLaunchAttempts && (owner == null || BridgeAlive(owner)))
+                                {
+                                    Log("bridge", "启动器未出现，第 " + attempts + " 次重试。");
+                                    if (parked) { parked = !BridgeParking.Restore(); }
+                                    Thread.Sleep(RetryPause);
+                                    if (!StartLauncher(request, ownedLaunchers)) continue;
+                                    launcherGone = DateTime.MaxValue;
+                                    launcherStable = DateTime.MinValue;
+                                    continue;
+                                }
+                                Log("bridge", "启动器已关闭，结束 Steam 本次运行。");
+                                return 0;
                             }
-                            Log("bridge", "启动器已关闭，结束 Steam 本次运行。");
-                            return 0;
                         }
                     }
                     Thread.Sleep(500);

@@ -63,15 +63,17 @@ Windows 10/11 x64，.NET Framework 4.8。MIT 开源协议。
 
 **新增：启动器闪退自动重拉**
 
-- Steam 启动后偶尔拉不起启动器（库显示运行中随即消失）。现在若启动器在 10 秒内始终未出现，会先还原壳名、等待 2 秒，再重新拉起，最多 3 次。启动器一旦出现并稳定 5 秒，就视为正常，不再重拉。
+- Steam 启动后偶尔拉不起启动器（库显示运行中随即消失）。现在分两种情况：启动器进程从未出现过（真闪退），3 秒内没等到就先还原壳名、等 2 秒立即重拉，最多 3 次；启动器露过面（存活超过 2 秒）之后被关掉，按正常结束处理，10 秒宽限后收尾，不再重拉。
+- 重拉只发生在本次会话内；拉起来并稳定 5 秒后只做隐藏壳名，不再重复干预。
 
 **新增：撤回载入国服时一并清理**
 
 点「撤回载入国服」后，除原有的 Steam 清单与安装记录还原外，还会自动处理：
 
-- 先停掉常驻守护任务（`ScheduledTasks.Stop`），再结束没有窗口的 `EndfieldSteamBridge.exe` 实例——只删任务定义不会终止已在跑的那份，它会继续每 3 秒巡检并把启动器壳重新铺回去。有窗口的管理端不会被误杀。
+- 先停掉常驻守护任务（`ScheduledTasks.Stop`），再结束没有窗口的 `EndfieldSteamBridge.exe` 实例——只删任务定义不会终止已在跑的那份，它会继续每 3 秒巡检并把 Steam 启动壳重新铺回去。有窗口的管理端不会被误杀。
 - 把崩溃或强制结束留下的 `Endfield.bridge.exe` 改名副本、`.tmp` 临时文件一起删掉，否则桥接目录非空，整个目录会残留下来。
 - 删除 `<载入时选中的启动器目录>\Steam\Launcher.exe`，并且只在这个 `Steam` 文件夹**已经空了**的情况下连文件夹一起删；如果里面本来就有别的文件，文件夹保留。
+- 注意：Steam 库里的条目指向的就是这个 `Launcher.exe`，撤回后条目会指向一个不存在的文件，此时从库里点「开始游戏」会提示找不到可执行文件。这是预期状态，重新「一键载入国服」后自动恢复；不想看到这个报错，可以先在 Steam 库里移除该条目，载入后再手动加回。
 - 删除 `app\EndfieldBridge.exe` 解出来的前端壳，下次载入时重新解。
 - 关闭管理窗口后，再用一个无窗口的 `cmd` 延迟约 3 秒删除整个 `%LOCALAPPDATA%\EndfieldSteamBridge`。正在运行的 exe 无法删除自己，所以这一步只能等进程退出后做（`SelfCleanup`）。你自己下载、双击启动的那份管理器在桌面或下载目录里，不在此文件夹内，不会被删。再次「一键载入国服」会取消待删除标记。
 
@@ -79,16 +81,20 @@ Windows 10/11 x64，.NET Framework 4.8。MIT 开源协议。
 
 **产物形态**
 
-只需要分发 `EndfieldSteamBridge.exe` 一个文件：`EndfieldBridge.exe`（前端）和 `Launcher.exe`（Steam 启动器壳）都是嵌在它里面的资源，载入时自动解出。Actions 只上传这一个 exe。
+只需要分发 `EndfieldSteamBridge.exe` 一个文件：`EndfieldBridge.exe`（前端）和 `Launcher.exe`（Steam 启动壳）都是嵌在它里面的资源，载入时自动解出。Actions 只上传这一个 exe。
 
 **启动器与「开始游戏」：交给 MaaEnd**
 
 本工具不自动点击启动器里的「开始游戏」，开始游戏交给 MaaEnd 自动完成。使用前需要：
 
 - 在 MaaEnd 中把启动器设置为国服；
-- 手动指定启动器目录自动添加的 exe 文件。
+- 手动把启动器指定为程序添加的 Steam 启动壳：载入国服时会在启动器安装目录下新建 `Steam` 文件夹，并写入 `Launcher.exe` 这个文件，完整路径是 `<启动器安装目录>\Steam\Launcher.exe`。启动器装在 `C:\Program Files\Hypergryph Launcher` 时，实际路径就是 `C:\Program Files\Hypergryph Launcher\Steam\Launcher.exe`。
 
 原来的自动点击实现（`AssistStart()`、注入 `QTWEBENGINE_REMOTE_DEBUGGING`、`FindGamePage()` / `Cdp`）已经删掉，启动器不会再带调试端口启动，行为和官方快捷方式一致。页面识别与按钮脚本只保留给 `tests/CoreTests.cs` 的 `--launcher-check` 断言使用，运行时不再调用。
+
+**这个 Steam 启动壳是什么**
+
+`Launcher.exe` 是个很薄的壳，只做一件事：执行 Steam 官方启动命令 `steam://rungameid/4732690`，由 Steam 接管这次启动，然后自己退出。载入国服时写入 `<启动器安装目录>\Steam\Launcher.exe`。
 
 **调整：降低空转开销**
 

@@ -60,7 +60,6 @@ Windows 10/11 x64，.NET Framework 4.8。MIT 开源协议。
 - MaaEnd 会遍历进程找游戏本体。桥接壳 `Endfield.exe`（与游戏同名）在启动器运行期间一直存在，容易被误判成"已有一个 Endfield.exe"，导致区服探测报 `multiple Endfield.exe directories found`、滑索坐标与 UID 识别失败。现在在启动器稳定运行 5 秒后，把壳改名为 `Endfield.bridge.exe`；游戏和桥接壳都退出时改回 `Endfield.exe`。
 - 还原点有三处，避免残留改名的副本：一是 `Bridge()` 的 `finally`；二是 Steam 停止本次运行时，壳被强杀导致 `finally` 不执行，改由 `WatchBridge()` 在收尾时还原；三是登录后常驻的守护任务每 3 秒巡检一次，发现处于改名状态且没有任何壳进程存活就自动还原（`BridgeParking.Heal()`）。
 - 改名与还原各带 20 次 × 250ms 重试，防止文件被占用而失败。
-- `LauncherProcesses()` 原本按启动器目录前缀匹配，`Hypergryph Launcher\Steam\` 子目录里的同名 `Launcher.exe` 会被计入。现在排除该子目录（详见 issue：进程名为 Launcher 被误判为鹰角启动器）。
 
 **新增：启动器闪退自动重拉**
 
